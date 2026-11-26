@@ -230,9 +230,10 @@ function setBootProgress(pct, msg) {
 }
 
 async function mountPythonProjectIntoFS(pyodide) {
+  const cwd = pyodide.FS.cwd();
   const dirs = ["src", "src/isa", "src/core", "src/assembler"];
   for (const dir of dirs) {
-    pyodide.FS.mkdirTree(dir);
+    pyodide.FS.mkdirTree(`${cwd}/${dir}`);
   }
 
   let mountedCount = 0;
@@ -242,7 +243,7 @@ async function mountPythonProjectIntoFS(pyodide) {
         const resp = await fetch(`./${relPath}`, { cache: "no-store" });
         if (resp.ok) {
           const text = await resp.text();
-          pyodide.FS.writeFile(relPath, text, { encoding: "utf8" });
+          pyodide.FS.writeFile(`${cwd}/${relPath}`, text);
           mountedCount += 1;
         }
       } catch (_err) {
@@ -256,7 +257,7 @@ async function mountPythonProjectIntoFS(pyodide) {
     throw new Error(`Failed to fetch ./riscv_bridge.py (HTTP ${bridgeResp.status})`);
   }
   const bridgeSource = await bridgeResp.text();
-  pyodide.FS.writeFile("riscv_bridge.py", bridgeSource, { encoding: "utf8" });
+  pyodide.FS.writeFile(`${cwd}/riscv_bridge.py`, bridgeSource);
   return mountedCount;
 }
 
