@@ -58,8 +58,9 @@ riscv-python-sim/
 | Dải địa chỉ | Kích thước | Mô tả phần cứng ảo hóa |
 |---|---|---|
 | `0x00000000 - 0x0000FFFF` | `64 KiB` | Bộ nhớ RAM chính (Little-Endian). Mặc định code nạp tại `0x00000000`, dữ liệu mẫu tại `0x00000100`, đỉnh ngăn xếp `sp (x2)` khởi tạo tại `0x00010000`. |
-| `0x10000000` *(alias `0xFFFF0000`)* | `1 / 4 Byte` | **MMIO UART TX Data**: Ghi byte ASCII vào địa chỉ này sẽ in ngay ký tự lên màn hình Console ảo. |
-| `0x10000004` *(alias `0xFFFF0004`)* | `1 / 4 Byte` | **MMIO 8-LED GPIO**: 8 bit thấp (`D7..D0`) điều khiển bật/tắt trực tiếp dãy 8 bóng đèn LED tròn trên giao diện `tkinter.Canvas`. |
+| `0x10000000` *(alias `0xFFFF0000`)* | `1 / 4 Byte` | **MMIO UART TX Data**: Ghi byte ASCII vào địa chỉ này sẽ in ký tự ra bộ đệm UART. |
+| `0x10000004` *(alias `0xFFFF0004`)* | `1 / 4 Byte` | **MMIO 8-LED GPIO Output**: 8 bit thấp (`D7..D0`) bật/tắt trực tiếp dãy 8 bóng đèn LED tròn trên bản vẽ vi mạch. |
+| `0x10000008` *(alias `0xFFFF0008`)* | `1 / 4 Byte` | **MMIO 8-DIP Switches Input**: Đọc trạng thái 8 công tắc gạt vật lý (`SW7..SW0`) người dùng click trực tiếp trên mạch. |
 
 ---
 
@@ -101,20 +102,20 @@ riscv-python-sim/
 
 ## 5. Hướng dẫn chạy chương trình
 
-### 5.1. Mở giao diện Visual Debugger trực quan (`tkinter`)
+### 5.1. Mở giao diện Interactive IC Datapath EDA Simulator (`tkinter` Dark Theme `#1E1E1E`)
 ```bash
 cd d:\msrv\riscv-python-sim
 
-# Khởi động GUI mặc định (hoặc truyền sẵn 1 bài mẫu)
+# Khởi động trình mô phỏng sơ đồ vi mạch trực quan (Vivado Dark Style)
 python main.py
 python main.py --gui programs/bubble_sort.asm
 ```
-**Phím tắt trên giao diện:**
-- `Ctrl + B`: Dịch mã Assembly sang mã máy (`Assemble`)
-- `F10`: Chạy từng lệnh đơn (`Step`) — quan sát dòng PC đổi màu và thanh ghi vừa ghi được **tô vàng**
-- `F5`: Chạy liên tục / Tạm dừng (`Run / Pause`)
-- `F9` *(hoặc nhấp đúp dòng mã máy)*: Đặt / Gỡ **Breakpoint** (`●`)
-- `Ctrl + R`: Đặt lại CPU (`Reset`)
+**Tính năng tương tác trực tiếp trên bản vẽ vi mạch (IC Datapath):**
+- **Hiệu ứng dòng điện thời gian thực**: Dây dẫn (Bus) đang mang tín hiệu hoạt động tự động sáng màu **xanh neon (`#00FF88`)** kèm nhãn giá trị Hex; dây nghỉ chuyển về xám tối (`#3A3A3A`). Các đường điều khiển nét đứt (`PCSrc`, `RegWrite`, `ALUSrc`, `MemRead`, `MemWrite`, `MemToReg`, `Branch`) đổi màu theo bit `0 / 1`.
+- **Kéo thả & Phóng to/Thu nhỏ**: Giữ chuột kéo để **Pan** di chuyển bản mạch; lăn con lăn chuột để **Scroll Zoom** (`0.5x` - `2.4x`); bấm `Fit Circuit` để căn chỉnh về mặc định.
+- **Đầu dò tín hiệu (Signal Probe Tooltip & Block Inspector)**: Rê chuột lên bất kỳ dây dẫn hoặc khối phần cứng (`PC`, `IMEM`, `Control Unit`, `Register File`, `ImmGen`, `ALU` hình thang vát chữ V, `DMEM`, `MUX`) để xem chi tiết **Hex / Signed Decimal / Binary 32-bit**; click vào khối để ghim bảng chân tín hiệu.
+- **Ngoại vi phần cứng trực tiếp**: Click gạt **8 công tắc DIP (`0x10000008`)** ngay góc dưới bản vẽ để bơm dữ liệu đầu vào cho lệnh `LW`, và quan sát **8 đèn LED (`0x10000004`)** sáng/tắt theo lệnh `SW`.
+- **Breakpoints & Live-Edit Thanh ghi**: Click vào **cột số dòng** bên trái khung code để bật/tắt chấm đỏ Breakpoint (`●`); **nhấp đúp** vào bất kỳ thanh ghi `x1..x31` bên cột phải để sửa nóng giá trị ngay khi đang gỡ lỗi; điều chỉnh thanh trượt tần số Clock từ **`0.5 Hz` đến `20 Hz`**.
 
 ### 5.2. Chạy bằng dòng lệnh (CLI & Chấm điểm tự động)
 ```bash
