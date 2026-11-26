@@ -65,8 +65,10 @@ F7_ALT: Final[int] = 0b0100000  # SUB and SRA / SRAI
 # Memory-Mapped I/O Addresses (supports both 0x10000000 MCU GPIO range and 0xFFFF0000 UART alias)
 MMIO_UART_TX: Final[int] = 0x10000000
 MMIO_GPIO_LEDS: Final[int] = 0x10000004
+MMIO_DIP_SWITCHES: Final[int] = 0x10000008
 MMIO_UART_TX_ALT: Final[int] = 0xFFFF0000
 MMIO_GPIO_LEDS_ALT: Final[int] = 0xFFFF0004
+MMIO_DIP_SWITCHES_ALT: Final[int] = 0xFFFF0008
 
 # Canonical ABI Register Names (x0 .. x31)
 ABI_NAMES: Final[tuple[str, ...]] = (

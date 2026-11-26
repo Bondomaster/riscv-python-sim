@@ -1,7 +1,9 @@
 # Bộ Giả Lập Kiến Trúc Máy Tính RISC-V RV32I (`riscv-python-sim`)
 
-> **Golden Reference Model + Two-Pass Assembler + Visual Tkinter Debugger + Memory-Mapped I/O**
+> **Golden Reference Model + Two-Pass Assembler + Visual Tkinter EDA + Pyodide WebAssembly Datapath**
 > Hiện thực hóa chuẩn tập lệnh cơ sở **RISC-V 32-bit Integer (RV32I)** bằng **100% thư viện chuẩn Python 3** (`typing`, `dataclasses`, `struct`, `re`, `pathlib`, `argparse`, `tkinter`, `unittest`) — không phụ thuộc bất kỳ gói cài đặt bên thứ ba nào.
+>
+> **Live Web EDA Demo (GitHub Pages / Pyodide WASM):** https://bondomaster.github.io/riscv-python-sim/
 
 ---
 
@@ -132,7 +134,19 @@ python main.py programs/fibonacci.asm --trace --export-hex fibonacci.hex
 python main.py programs/factorial.asm --json
 ```
 
-### 5.3. Chạy bộ kiểm thử tự động (`unittest`)
+### 5.3. Chạy phiên bản Web EDA Frontend (Pyodide WebAssembly — GitHub Pages)
+Dự án tích hợp sẵn giao diện Web EDA 3 cột (`index.html`, `style.css`, `app.js`, `riscv_bridge.py`, `.nojekyll`) chạy hoàn toàn trên trình duyệt qua **Pyodide v0.26.2 (WebAssembly)** — không cần backend server và không cần bước build `npm`:
+
+```bash
+cd d:\msrv\riscv-python-sim
+
+# Chạy máy chủ tĩnh cục bộ để kiểm thử trước khi đẩy lên GitHub Pages
+python -m http.server 8000
+# Mở trình duyệt tại: http://localhost:8000
+```
+- **Triển khai GitHub Pages**: Đẩy toàn bộ nhánh `main` lên GitHub và bật **Settings -> Pages -> Deploy from a branch (`main` / `/root`)**. Các đường dẫn tương đối (`./src/...`, `./riscv_bridge.py`) và file `.nojekyll` đảm bảo trang hoạt động ngay trên `https://<user>.github.io/<repo>/`.
+
+### 5.4. Chạy bộ kiểm thử tự động (`unittest`)
 ```bash
 python -m unittest discover -s tests -v
 ```

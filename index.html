@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RV32I Silicon Studio — Interactive RISC-V RTL Datapath (Pyodide WASM)</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.2/full/pyodide.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <!-- WASM Runtime Initialization Overlay -->
+  <div id="loading-overlay" role="status" aria-live="polite">
+    <div class="boot-card">
+      <div class="boot-die-icon" aria-hidden="true">
+        <span class="die-pin pin-t1"></span>
+        <span class="die-pin pin-t2"></span>
+        <span class="die-pin pin-b1"></span>
+        <span class="die-pin pin-b2"></span>
+        <span class="die-core">RV32I</span>
+      </div>
+      <h1 class="boot-title">RV32I Silicon Studio</h1>
+      <p class="boot-subtitle">Pure-Python RTL Datapath &amp; Two-Pass Assembler on WebAssembly</p>
+      <div class="boot-progress-track">
+        <div id="boot-progress-bar" class="boot-progress-fill"></div>
+      </div>
+      <div id="boot-status" class="boot-status">Initializing Pyodide v0.26.2 WebAssembly runtime...</div>
+    </div>
+  </div>
+
+  <!-- Top EDA Control Toolbar -->
+  <header class="top-toolbar">
+    <div class="brand-cluster">
+      <span class="chip-tag">EDA</span>
+      <div class="brand-titles">
+        <span class="brand-name">RV32I Datapath Analyzer</span>
+        <span id="engine-badge" class="engine-badge">Booting WASM...</span>
+      </div>
+    </div>
+
+    <div class="toolbar-actions">
+      <select id="preset-select" class="eda-select" title="Load RV32I sample program">
+        <option value="mmio_demo">Demo: Switch-to-LED + Loop &amp; RAM</option>
+        <option value="fibonacci">Demo: Fibonacci Sequence (RAM + LED)</option>
+        <option value="bubble_sort">Demo: Signed Array Bubble Sort</option>
+        <option value="knight_rider">Demo: Knight Rider LED Chaser</option>
+      </select>
+
+      <button id="btn-assemble" class="eda-btn btn-primary" title="Assemble RV32I code and load Instruction Memory">
+        <span class="btn-glyph">&#9881;</span> Assemble &amp; Load
+      </button>
+      <button id="btn-step" class="eda-btn btn-accent" title="Advance one CPU clock cycle (F10)">
+        <span class="btn-glyph">&#9654;&#10073;</span> Step Clock
+      </button>
+      <button id="btn-run" class="eda-btn" title="Toggle continuous clock execution (F5)">
+        <span id="run-glyph" class="btn-glyph">&#9654;</span>
+        <span id="run-label">Run</span>
+      </button>
+      <button id="btn-reset" class="eda-btn" title="Reset PC, Registers, and RAM">
+        <span class="btn-glyph">&#8634;</span> Reset
+      </button>
+    </div>
+
+    <div class="toolbar-telemetry">
+      <div class="freq-control" title="Adjust automatic clock generator frequency (1 Hz – 30 Hz)">
+        <label for="freq-slider" class="ctrl-label">CLK</label>
+        <input id="freq-slider" type="range" min="1" max="30" step="1" value="6" />
+        <span id="freq-readout" class="freq-readout">6 Hz</span>
+      </div>
+
+      <div class="radix-group" role="group" aria-label="Display Radix Selector">
+        <button type="button" class="radix-btn active" data-radix="hex">Hex</button>
+        <button type="button" class="radix-btn" data-radix="signed">Signed</button>
+        <button type="button" class="radix-btn" data-radix="binary">Binary</button>
+      </div>
+
+      <div class="telemetry-pill cycle-pill">
+        <span class="pill-caption">CYCLE</span>
+        <span id="cycle-counter" class="pill-value">0</span>
+      </div>
+
+      <div class="telemetry-pill inst-pill" title="Active instruction in datapath">
+        <span id="pc-badge" class="pc-chip">PC 0x0000</span>
+        <span id="inst-badge" class="inst-disasm">reset (ready)</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Three-Pane EDA Workspace -->
+  <main class="eda-workspace">
+    <!-- LEFT PANE: Assembly Editor & Line Breakpoint Debugger -->
+    <section class="eda-pane pane-left" aria-label="Assembly Editor and Breakpoints">
+      <div class="pane-header">
+        <div class="pane-title-group">
+          <span class="pane-dot"></span>
+          <h2 class="pane-title">RV32I Assembly &amp; Breakpoints</h2>
+        </div>
+        <button id="btn-clear-bp" class="mini-btn" title="Clear all breakpoints">Clear BP</button>
+      </div>
+
+      <div class="editor-hint">
+        Click any line number to toggle a red hardware <strong>Breakpoint</strong>. Active <code>PC</code> row glows emerald.
+      </div>
+
+      <div class="editor-shell">
+        <div id="line-gutter" class="line-gutter" aria-label="Line numbers and breakpoints"></div>
+        <div class="code-stage">
+          <div id="pc-line-highlight" class="pc-line-highlight" hidden></div>
+          <div id="err-line-highlight" class="err-line-highlight" hidden></div>
+          <textarea
+            id="asm-editor"
+            class="asm-editor"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+             autocorrect="off"
+            wrap="off"
+            aria-label="RV32I Assembly Source Code"
+          ></textarea>
+        </div>
+      </div>
+
+      <div id="asm-status-bar" class="asm-status-bar status-ok">
+        Ready. Initializing simulator...
+      </div>
+    </section>
+
+    <!-- CENTER PANE: Interactive SVG IC Datapath + Virtual FPGA I/O Strip -->
+    <section class="eda-pane pane-center" aria-label="Interactive RTL IC Datapath">
+      <div class="pane-header">
+        <div class="pane-title-group">
+          <span class="pane-dot dot-active"></span>
+          <h2 class="pane-title">Single-Cycle RV32I RTL Datapath</h2>
+          <span id="datapath-stage-summary" class="stage-summary">Format: I-Type | ALU: IDLE</span>
+        </div>
+        <div class="canvas-controls">
+          <span id="zoom-readout" class="zoom-readout">100%</span>
+          <button id="btn-zoom-in" class="mini-btn" title="Zoom In">+</button>
+          <button id="btn-zoom-out" class="mini-btn" title="Zoom Out">&minus;</button>
+          <button id="btn-zoom-reset" class="mini-btn" title="Reset Pan and Zoom">Fit</button>
+        </div>
+      </div>
+
+      <div id="svg-container" class="svg-container">
+        <svg
+          id="datapath-svg"
+          viewBox="0 0 1220 650"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-label="Interactive RISC-V Single-Cycle Datapath Schematic"
+        >
+          <defs>
+            <!-- Subtle Grid Pattern -->
+            <pattern id="eda-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1C2027" stroke-width="1" />
+            </pattern>
+
+            <!-- Active Neon Drop-Shadow Filter -->
+            <filter id="neon-glow" x="-25%" y="-25%" width="150%" height="150%">
+              <feDropShadow dx="0" dy="0" stdDeviation="3.2" flood-color="#00F5A0" flood-opacity="0.65" />
+            </filter>
+
+            <!-- Arrow Markers -->
+            <marker id="arrow-idle" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2D323B" />
+            </marker>
+            <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#00F5A0" />
+            </marker>
+            <marker id="arrow-ctrl-off" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#39414E" />
+            </marker>
+            <marker id="arrow-ctrl-on" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#38BDF8" />
+            </marker>
+          </defs>
+
+          <rect x="0" y="0" width="1220" height="650" fill="url(#eda-grid)" />
+
+          <g id="viewport-group">
+            <!-- ==================== DASHED CONTROL SIGNALS ==================== -->
+            <g id="layer-control-wires">
+              <g class="ctrl-net" data-ctrl="PCSrc" data-desc="PC MUX Select (0 = PC+4, 1 = Branch/Jump Target)">
+                <polyline class="ctrl-hit" points="390,98 58,98 58,283" />
+                <polyline class="ctrl-line" points="390,98 58,98 58,283" marker-end="url(#arrow-ctrl-off)" />
+                <text class="ctrl-label-svg" x="198" y="91">PCSrc</text>
+              </g>
+
+              <g class="ctrl-net" data-ctrl="RegWrite" data-desc="Register File Write Enable (WE3)">
+                <polyline class="ctrl-hit" points="495,182 495,235" />
+                <polyline class="ctrl-line" points="495,182 495,235" marker-end="url(#arrow-ctrl-off)" />
+                <text class="ctrl-label-svg" x="502" y="213">RegWrite</text>
+              </g>
+
+              <g class="ctrl-net" data-ctrl="ALUSrc" data-desc="ALU Operand B Select (0 = RD2, 1 = ImmExt)">
+                <polyline class="ctrl-hit" points="515,156 667,156 667,344" />
+                <polyline class="ctrl-line" points="515,156 667,156 667,344" marker-end="url(#arrow-ctrl-off)" />
+                <text class="ctrl-label-svg" x="568" y="149">ALUSrc</text>
+              </g>
+
+              <g class="ctrl-net" data-ctrl="MemRead" data-desc="Data Memory Read Strobe">
+                <polyline class="ctrl-hit" points="515,128 955,128 955,285" />
+                <polyline class="ctrl-line" points="515,128 955,128 955,285" marker-end="url(#arrow-ctrl-off)" />
+                <text class="ctrl-label-svg" x="820" y="121">MemRead</text>
+              </g>
+
+              <g class="ctrl-net" data-ctrl="MemWrite" data-desc="Data Memory / MMIO Write Enable">
+                <polyline class="ctrl-hit" points="515,104 1012,104 1012,285" />
+                <polyline class="ctrl-line" points="515,104 1012,104 1012,285" marker-end="url(#arrow-ctrl-off)" />
+                <text class="ctrl-label-svg" x="895" y="97">MemWrite</text>
+              </g>
+
+              <g class="ctrl-net" data-ctrl="MemToReg" data-desc="Writeback MUX Select (0 = ALU, 1 = DMEM, JAL = PC+4)">
+                <polyline class="ctrl-hit" points="515,80 1123,80 1123,294" />
+                <polyline class="ctrl-line" points="515,80 1123,80 1123,294" marker-end="url(#arrow-ctrl-off)" />
+                <text class="ctrl-label-svg" x="985" y="73">MemToReg</text>
+              </g>
+            </g>
+
+            <!-- ==================== ORTHOGONAL DATA BUSES ==================== -->
+            <g id="layer-data-wires">
+              <g class="wire-net" data-wire="muxpc_pc" data-label="PC_Next Bus">
+                <polyline class="wire-hit" points="74,315 104,315" />
+                <polyline class="wire-line" points="74,315 104,315" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="pc_out" data-label="PC Current Address">
+                <polyline class="wire-hit" points="168,315 186,315" />
+                <polyline class="wire-line" points="168,315 186,315" />
+                <circle class="wire-node" cx="186" cy="315" r="3.5" />
+              </g>
+
+              <g class="wire-net" data-wire="pc_imem" data-label="IMEM Fetch Address (PC)">
+                <polyline class="wire-hit" points="186,315 205,315" />
+                <polyline class="wire-line" points="186,315 205,315" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="pc_add4" data-label="PC to +4 Incrementer">
+                <polyline class="wire-hit" points="186,315 186,130 215,130" />
+                <polyline class="wire-line" points="186,315 186,130 215,130" marker-end="url(#arrow-idle)" />
+                <circle class="wire-node" cx="186" cy="130" r="3.5" />
+              </g>
+
+              <g class="wire-net" data-wire="pc_addbr" data-label="PC to Branch Target Adder">
+                <polyline class="wire-hit" points="186,130 186,52 655,52 655,138 685,138" />
+                <polyline class="wire-line" points="186,130 186,52 655,52 655,138 685,138" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="add4_muxpc" data-label="PC + 4 Sequential Address">
+                <polyline class="wire-hit" points="275,142 305,142 305,32 24,32 24,298 42,298" />
+                <polyline class="wire-line" points="275,142 305,142 305,32 24,32 24,298 42,298" marker-end="url(#arrow-idle)" />
+                <circle class="wire-node" cx="305" cy="32" r="3.5" />
+              </g>
+
+              <g class="wire-net" data-wire="pc4_wb" data-label="PC + 4 Link Return Address (JAL/JALR)">
+                <polyline class="wire-hit" points="305,32 1085,32 1085,340 1105,340" />
+                <polyline class="wire-line" points="305,32 1085,32 1085,340 1105,340" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="imem_inst" data-label="Instruction[31:0] Word">
+                <polyline class="wire-hit" points="325,322 365,322 365,128 390,128" />
+                <polyline class="wire-line" points="325,322 365,322" />
+                <polyline class="wire-line" points="365,322 365,128 390,128" marker-end="url(#arrow-idle)" />
+                <circle class="wire-node" cx="365" cy="322" r="3.5" />
+              </g>
+
+              <g class="wire-net" data-wire="inst_rs1" data-label="Inst[19:15] rs1 Index">
+                <polyline class="wire-hit" points="365,322 365,270 415,270" />
+                <polyline class="wire-line" points="365,322 365,270 415,270" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="inst_rs2" data-label="Inst[24:20] rs2 Index">
+                <polyline class="wire-hit" points="365,322 365,310 415,310" />
+                <polyline class="wire-line" points="365,322 365,310 415,310" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="inst_rd" data-label="Inst[11:7] rd Destination Index">
+                <polyline class="wire-hit" points="365,322 365,355 415,355" />
+                <polyline class="wire-line" points="365,322 365,355 415,355" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="inst_imm" data-label="Inst[31:7] Immediate Field">
+                <polyline class="wire-hit" points="365,322 365,520 425,520" />
+                <polyline class="wire-line" points="365,322 365,520 425,520" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="rd1_alu" data-label="RegFile RD1 (ALU SrcA)">
+                <polyline class="wire-hit" points="575,285 735,285" />
+                <polyline class="wire-line" points="575,285 735,285" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="rd2_mux" data-label="RegFile RD2">
+                <polyline class="wire-hit" points="575,355 650,355" />
+                <polyline class="wire-line" points="575,355 650,355" marker-end="url(#arrow-idle)" />
+                <circle class="wire-node" cx="608" cy="355" r="3.5" />
+              </g>
+
+              <g class="wire-net" data-wire="rd2_dmem" data-label="Store WriteData (RD2 -> DMEM)">
+                <polyline class="wire-hit" points="608,355 608,468 890,468 890,415 915,415" />
+                <polyline class="wire-line" points="608,355 608,468 890,468 890,415 915,415" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="imm_mux" data-label="Sign-Extended 32-bit Immediate">
+                <polyline class="wire-hit" points="565,520 628,520 628,402 650,402" />
+                <polyline class="wire-line" points="565,520 628,520 628,402 650,402" marker-end="url(#arrow-idle)" />
+                <circle class="wire-node" cx="628" cy="402" r="3.5" />
+              </g>
+
+              <g class="wire-net" data-wire="imm_addbr" data-label="Immediate Offset -> Branch Adder">
+                <polyline class="wire-hit" points="628,402 628,172 685,172" />
+                <polyline class="wire-line" points="628,402 628,172 685,172" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="mux_alu" data-label="ALU Operand SrcB">
+                <polyline class="wire-hit" points="684,380 735,380" />
+                <polyline class="wire-line" points="684,380 735,380" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="addbr_muxpc" data-label="Computed Branch/Jump Target">
+                <polyline class="wire-hit" points="750,154 778,154 778,14 10,14 10,332 42,332" />
+                <polyline class="wire-line" points="750,154 778,154 778,14 10,14 10,332 42,332" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="alu_zero" data-label="ALU Zero / Branch Condition Flag">
+                <polyline class="wire-hit" points="845,315 866,315 866,214 452,214 452,182" />
+                <polyline class="wire-line" points="845,315 866,315 866,214 452,214 452,182" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="alu_dmem" data-label="ALU Result / Memory Address">
+                <polyline class="wire-hit" points="845,352 915,352" />
+                <polyline class="wire-line" points="845,352 915,352" marker-end="url(#arrow-idle)" />
+                <circle class="wire-node" cx="878" cy="352" r="3.5" />
+              </g>
+
+              <g class="wire-net" data-wire="alu_wb" data-label="ALU Result Bypass -> Writeback MUX">
+                <polyline class="wire-hit" points="878,352 878,256 1070,256 1070,315 1105,315" />
+                <polyline class="wire-line" points="878,352 878,256 1070,256 1070,315 1105,315" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="dmem_wb" data-label="Data Memory ReadData">
+                <polyline class="wire-hit" points="1050,365 1105,365" />
+                <polyline class="wire-line" points="1050,365 1105,365" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="wb_reg" data-label="Register Writeback Bus (WD3)">
+                <polyline class="wire-hit" points="1142,340 1182,340 1182,608 392,608 392,400 415,400" />
+                <polyline class="wire-line" points="1142,340 1182,340 1182,608 392,608 392,400 415,400" marker-end="url(#arrow-idle)" />
+              </g>
+
+              <g class="wire-net" data-wire="mmio_io" data-label="MMIO Peripheral Bus (0x10000004 / 0x10000008)">
+                <polyline class="wire-hit" points="982,455 982,505" />
+                <polyline class="wire-line" points="982,455 982,505" marker-end="url(#arrow-idle)" />
+              </g>
+            </g>
+
+            <!-- ==================== RTL HARDWARE BLOCKS ==================== -->
+            <g id="layer-blocks">
+              <!-- MUX_PC (Trapezoid) -->
+              <g class="rtl-block" data-block="MUX_PC" data-title="PC Source MUX">
+                <polygon class="block-shape" points="42,275 74,291 74,339 42,355" />
+                <text class="mux-port" x="51" y="301">0</text>
+                <text class="mux-port" x="51" y="336">1</text>
+                <text class="block-caption" x="58" y="370" text-anchor="middle">MUX</text>
+              </g>
+
+              <!-- PC Register -->
+              <g class="rtl-block" data-block="PC" data-title="Program Counter (PC)">
+                <rect class="block-shape" x="104" y="272" width="64" height="86" rx="4" />
+                <polygon class="clk-wedge" points="128,358 136,346 144,358" />
+                <text class="block-name" x="136" y="308" text-anchor="middle">PC</text>
+                <text id="svg-pc-val" class="block-sub" x="136" y="328" text-anchor="middle">0x0000</text>
+              </g>
+
+              <!-- ADD_PC4 (+4 Adder Trapezoid) -->
+              <g class="rtl-block" data-block="ADD_PC4" data-title="PC + 4 Adder">
+                <polygon class="block-shape" points="215,108 275,124 275,160 215,176" />
+                <text class="block-name" x="243" y="141" text-anchor="middle">ADD</text>
+                <text class="block-sub" x="243" y="156" text-anchor="middle">+4</text>
+              </g>
+
+              <!-- IMEM -->
+              <g class="rtl-block" data-block="IMEM" data-title="Instruction Memory (IMEM)">
+                <rect class="block-shape" x="205" y="250" width="120" height="145" rx="5" />
+                <text class="block-name" x="265" y="276" text-anchor="middle">IMEM</text>
+                <text class="port-lbl" x="213" y="319">Addr</text>
+                <text class="port-lbl" x="317" y="315" text-anchor="end">Inst</text>
+                <text id="svg-imem-word" class="block-sub" x="265" y="352" text-anchor="middle">0x00000013</text>
+                <text id="svg-imem-asm" class="block-micro" x="265" y="374" text-anchor="middle">nop</text>
+              </g>
+
+              <!-- Control Unit -->
+              <g class="rtl-block" data-block="CTRL" data-title="Main RV32I Control Decoder">
+                <rect class="block-shape ctrl-unit-shape" x="390" y="72" width="125" height="110" rx="22" />
+                <text class="block-name" x="452" y="114" text-anchor="middle">CONTROL</text>
+                <text class="block-sub" x="452" y="133" text-anchor="middle">UNIT</text>
+                <text id="svg-ctrl-fmt" class="block-micro" x="452" y="156" text-anchor="middle">I-TYPE</text>
+              </g>
+
+              <!-- Register File (32 x 32-bit) -->
+              <g class="rtl-block" data-block="REGFILE" data-title="32 x 32-bit Register File">
+                <rect class="block-shape" x="415" y="235" width="160" height="195" rx="5" />
+                <text class="block-name" x="495" y="260" text-anchor="middle">REGISTER FILE</text>
+                <text class="port-lbl" x="423" y="274">rs1</text>
+                <text class="port-lbl" x="423" y="314">rs2</text>
+                <text class="port-lbl" x="423" y="359">rd</text>
+                <text class="port-lbl" x="423" y="404">WD3</text>
+                <text class="port-lbl" x="567" y="289" text-anchor="end">RD1</text>
+                <text class="port-lbl" x="567" y="359" text-anchor="end">RD2</text>
+                <polygon class="clk-wedge" points="487,430 495,418 503,430" />
+                <text id="svg-reg-summary" class="block-micro" x="495" y="388" text-anchor="middle">x0 hardwired 0</text>
+              </g>
+
+              <!-- Immediate Generator -->
+              <g class="rtl-block" data-block="IMMGEN" data-title="Immediate Sign-Extender (ImmGen)">
+                <rect class="block-shape" x="425" y="485" width="140" height="70" rx="14" />
+                <text class="block-name" x="495" y="515" text-anchor="middle">IMM GEN</text>
+                <text id="svg-imm-val" class="block-sub" x="495" y="536" text-anchor="middle">Sign-Ext 32b</text>
+              </g>
+
+              <!-- Branch Target Adder -->
+              <g class="rtl-block" data-block="ADD_BR" data-title="Branch / Jump Target Adder">
+                <polygon class="block-shape" points="685,118 750,136 750,172 685,190" />
+                <text class="block-name" x="714" y="151" text-anchor="middle">ADD</text>
+                <text class="block-sub" x="714" y="167" text-anchor="middle">BrTgt</text>
+              </g>
+
+              <!-- MUX_ALUSRC (Trapezoid) -->
+              <g class="rtl-block" data-block="MUX_ALUSRC" data-title="ALU SrcB Multiplexer">
+                <polygon class="block-shape" points="650,335 684,352 684,408 650,425" />
+                <text class="mux-port" x="659" y="359">0</text>
+                <text class="mux-port" x="659" y="406">1</text>
+                <text class="block-caption" x="667" y="440" text-anchor="middle">MUX</text>
+              </g>
+
+              <!-- Classic V-Notched Trapezoid ALU -->
+              <g class="rtl-block" data-block="ALU" data-title="32-bit Arithmetic Logic Unit (ALU)">
+                <polygon
+                  class="block-shape alu-shape"
+                  points="735,255 845,298 845,382 735,425 735,358 764,340 735,322"
+                />
+                <text class="port-lbl" x="744" y="289">SrcA</text>
+                <text class="port-lbl" x="744" y="388">SrcB</text>
+                <text class="port-lbl" x="838" y="319" text-anchor="end">Zero</text>
+                <text class="port-lbl" x="838" y="356" text-anchor="end">Out</text>
+                <text class="block-name" x="798" y="336" text-anchor="middle">ALU</text>
+                <text id="svg-alu-op" class="block-sub alu-op-tag" x="798" y="356" text-anchor="middle">IDLE</text>
+              </g>
+
+              <!-- Data Memory (DMEM) -->
+              <g class="rtl-block" data-block="DMEM" data-title="64 KiB Little-Endian Data Memory (DMEM)">
+                <rect class="block-shape" x="915" y="285" width="135" height="170" rx="5" />
+                <text class="block-name" x="982" y="312" text-anchor="middle">DMEM</text>
+                <text class="port-lbl" x="923" y="356">Addr</text>
+                <text class="port-lbl" x="923" y="419">WD</text>
+                <text class="port-lbl" x="1042" y="369" text-anchor="end">RD</text>
+                <text id="svg-dmem-info" class="block-micro" x="982" y="392" text-anchor="middle">64 KiB + MMIO</text>
+                <text class="port-lbl" x="982" y="448" text-anchor="middle">GPIO</text>
+              </g>
+
+              <!-- MMIO Controller Block -->
+              <g class="rtl-block" data-block="MMIO" data-title="Memory-Mapped I/O Bridge (LEDs &amp; DIP Switches)">
+                <rect class="block-shape" x="915" y="505" width="135" height="62" rx="6" />
+                <text class="block-name" x="982" y="529" text-anchor="middle">MMIO I/O</text>
+                <text id="svg-mmio-summary" class="block-micro" x="982" y="550" text-anchor="middle">SW:0x05 LED:0x00</text>
+              </g>
+
+              <!-- MUX_WB (Writeback Trapezoid) -->
+              <g class="rtl-block" data-block="MUX_WB" data-title="Writeback Data Multiplexer">
+                <polygon class="block-shape" points="1105,285 1142,304 1142,376 1105,395" />
+                <text class="mux-port" x="1114" y="319">0</text>
+                <text class="mux-port" x="1114" y="344">2</text>
+                <text class="mux-port" x="1114" y="370">1</text>
+                <text class="block-caption" x="1124" y="411" text-anchor="middle">WB MUX</text>
+              </g>
+            </g>
+
+            <!-- ==================== INLINE BUS VALUE BADGES ==================== -->
+            <g id="layer-badges">
+              <g class="bus-badge" data-badge="pc_out" transform="translate(186, 250)">
+                <rect x="-42" y="-11" width="84" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000000</text>
+              </g>
+              <g class="bus-badge" data-badge="add4_muxpc" transform="translate(160, 32)">
+                <rect x="-44" y="-11" width="88" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000004</text>
+              </g>
+              <g class="bus-badge" data-badge="imem_inst" transform="translate(365, 232)">
+                <rect x="-46" y="-11" width="92" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000013</text>
+              </g>
+              <g class="bus-badge" data-badge="rd1_alu" transform="translate(652, 271)">
+                <rect x="-44" y="-11" width="88" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000000</text>
+              </g>
+              <g class="bus-badge" data-badge="imm_mux" transform="translate(596, 520)">
+                <rect x="-44" y="-11" width="88" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000000</text>
+              </g>
+              <g class="bus-badge" data-badge="mux_alu" transform="translate(710, 398)">
+                <rect x="-42" y="-11" width="84" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000000</text>
+              </g>
+              <g class="bus-badge" data-badge="alu_dmem" transform="translate(880, 369)">
+                <rect x="-44" y="-11" width="88" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000000</text>
+              </g>
+              <g class="bus-badge" data-badge="dmem_wb" transform="translate(1077, 383)">
+                <rect x="-42" y="-11" width="84" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000000</text>
+              </g>
+              <g class="bus-badge" data-badge="wb_reg" transform="translate(785, 608)">
+                <rect x="-48" y="-11" width="96" height="20" rx="4" />
+                <text x="0" y="3" text-anchor="middle">0x00000000</text>
+              </g>
+            </g>
+          </g>
+        </svg>
+
+        <!-- Floating Logic-Probe Tooltip -->
+        <div id="logic-tooltip" class="logic-tooltip" hidden></div>
+      </div>
+
+      <!-- Virtual FPGA I/O Strip (Bottom of Center Pane) -->
+      <div class="fpga-io-strip">
+        <div class="io-bank">
+          <div class="io-bank-header">
+            <span class="io-title">DIP Switches <code>0x10000008</code></span>
+            <span id="dip-byte-readout" class="io-hex-pill">0x05 (0b00000101)</span>
+          </div>
+          <div id="dip-switches-row" class="io-elements-row" aria-label="8 Virtual DIP Switches"></div>
+        </div>
+
+        <div class="io-divider"></div>
+
+        <div class="io-bank">
+          <div class="io-bank-header">
+            <span class="io-title">Virtual LEDs <code>0x10000004</code></span>
+            <span id="led-byte-readout" class="io-hex-pill">0x00 (0b00000000)</span>
+          </div>
+          <div id="leds-row" class="io-elements-row" aria-label="8 Virtual GPIO LEDs"></div>
+        </div>
+
+        <div class="io-divider"></div>
+
+        <div class="io-bank io-uart-bank">
+          <div class="io-bank-header">
+            <span class="io-title">UART TX <code>0x10000000</code></span>
+          </div>
+          <div id="uart-output" class="uart-console" title="ASCII output written to 0x10000000">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: Hardware State Inspector (32 Registers + Data Memory) -->
+    <section class="eda-pane pane-right" aria-label="Hardware State Inspector">
+      <div class="pane-header">
+        <div class="pane-title-group">
+          <span class="pane-dot"></span>
+          <h2 class="pane-title">Register File (32 &times; 32-bit)</h2>
+        </div>
+        <span class="inspector-hint">Double-click to edit</span>
+      </div>
+
+      <div class="reg-table-wrap">
+        <table class="eda-table reg-table">
+          <thead>
+            <tr>
+              <th>Reg</th>
+              <th>ABI</th>
+              <th>Value</th>
+            </tr>
+          </thead>
+          <tbody id="reg-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="pane-header dmem-header">
+        <div class="pane-title-group">
+          <span class="pane-dot"></span>
+          <h2 class="pane-title">Data Memory (Little-Endian)</h2>
+        </div>
+        <select id="dmem-region-select" class="mini-select" title="Select RAM window base address">
+          <option value="0x00000100" selected>0x0100 Data</option>
+          <option value="0x00000000">0x0000 IMEM</option>
+          <option value="0x0000FFA0">0xFFA0 Stack</option>
+        </select>
+      </div>
+
+      <div class="dmem-table-wrap">
+        <table class="eda-table dmem-table">
+          <thead>
+            <tr>
+              <th>Addr</th>
+              <th>LE Bytes</th>
+              <th>Word</th>
+            </tr>
+          </thead>
+          <tbody id="dmem-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

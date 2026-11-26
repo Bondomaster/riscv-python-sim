@@ -5,6 +5,8 @@ from collections.abc import Callable
 
 from src.isa.constants import (
     MASK32,
+    MMIO_DIP_SWITCHES,
+    MMIO_DIP_SWITCHES_ALT,
     MMIO_GPIO_LEDS,
     MMIO_GPIO_LEDS_ALT,
     MMIO_UART_TX,
@@ -27,6 +29,7 @@ class OutOfBoundsAccessError(MemoryAccessError):
 
 UART_ADDRESSES = frozenset({MMIO_UART_TX, MMIO_UART_TX_ALT})
 LED_ADDRESSES = frozenset({MMIO_GPIO_LEDS, MMIO_GPIO_LEDS_ALT})
+DIP_ADDRESSES = frozenset({MMIO_DIP_SWITCHES, MMIO_DIP_SWITCHES_ALT})
 
 
 class Memory:
@@ -44,6 +47,7 @@ class Memory:
         self._ram: bytearray = bytearray(size)
         self.uart_buffer: list[str] = []
         self.led_register: int = 0
+        self.dip_register: int = 0b00000101
         self.on_uart_tx = on_uart_tx
         self.on_leds_change = on_leds_change
 
@@ -111,6 +115,9 @@ class Memory:
         if uaddr in LED_ADDRESSES:
             val = self.led_register & 0xFF
             return (sign_extend(val, 8) & MASK32) if signed else val
+        if uaddr in DIP_ADDRESSES:
+            val = self.dip_register & 0xFF
+            return (sign_extend(val, 8) & MASK32) if signed else val
         self._check_ram_bounds(uaddr, 1)
         (raw,) = struct.unpack_from("<B", self._ram, uaddr)
         return (sign_extend(raw, 8) & MASK32) if signed else raw
@@ -162,6 +169,8 @@ class Memory:
             return 0
         if uaddr in LED_ADDRESSES:
             return self.led_register & 0xFF
+        if uaddr in DIP_ADDRESSES:
+            return self.dip_register & 0xFF
         self._check_ram_bounds(uaddr, 4)
         (raw,) = struct.unpack_from("<I", self._ram, uaddr)
         return raw & MASK32
